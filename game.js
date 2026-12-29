@@ -15,6 +15,8 @@ const CONFIG = {
     dashCooldown: 0.9,      // seconds
     frostParticleCount: 45,
     nominalTemp: -196,      // °C
+    activationThresholdTemp: -80, // °C exact threshold for valve activation
+    criticalTemp: 20,       // °C critical overheat threshold
     maxHeatTemp: 60,        // °C
     stripHeatRate: 14,      // °C per second ambient heat drift
     pulseCoolAmount: 65,    // °C cooled per cryo-pulse hit
@@ -32,6 +34,9 @@ canvas.height = CONFIG.canvasHeight;
 const uiScore = document.getElementById('ui-score');
 const uiLevel = document.getElementById('ui-level');
 const uiTemp = document.getElementById('ui-temp');
+const uiHeatLevel = document.getElementById('ui-heat-level');
+const uiThreshold = document.getElementById('ui-threshold');
+const uiStatus = document.getElementById('ui-status');
 const btnPause = document.getElementById('btn-pause');
 
 // ==========================================
@@ -43,6 +48,8 @@ const gameState = {
     score: 0,
     level: 1,
     vaultTemp: -196.4,
+    heatLevelPercent: 0,
+    activeValves: 0,
     elapsedTime: 0,
     lastTime: 0,
 };
@@ -326,15 +333,42 @@ function update(dt) {
 
     // Update bimetallic frost valves (heat response & bend-driven aperture)
     let avgValveTemp = 0;
+    let activeCount = 0;
     for (const valve of bimetallicValves) {
         valve.temp = Math.min(CONFIG.maxHeatTemp, valve.temp + valve.heatRate * dt);
         const normalizedHeat = (valve.temp - CONFIG.nominalTemp) / (CONFIG.maxHeatTemp - CONFIG.nominalTemp);
         const targetBend = Math.max(0, Math.min(1, normalizedHeat));
         valve.bend += (targetBend - valve.bend) * Math.min(1, 6 * dt);
-        valve.valveOpen = valve.bend;
+        valve.isActivated = valve.temp >= CONFIG.activationThresholdTemp;
+        valve.valveOpen = valve.isActivated ? valve.bend : 0;
+        if (valve.isActivated) activeCount++;
         avgValveTemp += valve.temp;
     }
+
     gameState.vaultTemp = avgValveTemp / bimetallicValves.length;
+    gameState.activeValves = activeCount;
+    gameState.heatLevelPercent = Math.max(
+        0,
+        Math.min(100, ((gameState.vaultTemp - CONFIG.nominalTemp) / (CONFIG.maxHeatTemp - CONFIG.nominalTemp)) * 100)
+    );
+
+    // Update HUD readouts
+    uiTemp.textContent = `${gameState.vaultTemp.toFixed(1)} °C`;
+    uiHeatLevel.textContent = `${Math.round(gameState.heatLevelPercent)}%`;
+    uiThreshold.textContent = `${CONFIG.activationThresholdTemp.toFixed(1)} °C`;
+    uiScore.textContent = gameState.score;
+    uiLevel.textContent = gameState.level;
+
+    if (gameState.vaultTemp >= CONFIG.criticalTemp) {
+        uiStatus.textContent = 'CRITICAL';
+        uiStatus.style.color = '#f87171';
+    } else if (activeCount > 0) {
+        uiStatus.textContent = `ACTIVE (${activeCount})`;
+        uiStatus.style.color = '#fbbf24';
+    } else {
+        uiStatus.textContent = 'NOMINAL';
+        uiStatus.style.color = '#34d399';
+    }
 
     // Update cryo-pulses
     for (let i = cryoPulses.length - 1; i >= 0; i--) {
@@ -553,6 +587,57 @@ function drawCrosshair() {
     ctx.fill();
 }
 
+function drawHeatGauge() {
+    const gaugeX = 24;
+    const gaugeY = 26;
+    const gaugeW = 210;
+    const gaugeH = 14;
+
+    const fillRatio = gameState.heatLevelPercent / 100;
+    const thresholdRatio =
+        (CONFIG.activationThresholdTemp - CONFIG.nominalTemp) /
+        (CONFIG.maxHeatTemp - CONFIG.nominalTemp);
+
+    // Panel background
+    ctx.fillStyle = 'rgba(6, 15, 24, 0.82)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.fillRect(gaugeX - 8, gaugeY - 18, gaugeW + 16, 44);
+    ctx.strokeRect(gaugeX - 8, gaugeY - 18, gaugeW + 16, 44);
+
+    // Label
+    ctx.fillStyle = '#bae6fd';
+    ctx.font = 'bold 10px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`HEAT: ${Math.round(gameState.heatLevelPercent)}% (${gameState.vaultTemp.toFixed(1)}°C)`, gaugeX, gaugeY - 5);
+
+    // Gauge track
+    ctx.fillStyle = '#0f2537';
+    ctx.fillRect(gaugeX, gaugeY, gaugeW, gaugeH);
+
+    // Heat fill bar
+    let barColor = '#38bdf8';
+    if (gameState.vaultTemp >= CONFIG.criticalTemp) {
+        barColor = '#ef4444';
+    } else if (gameState.vaultTemp >= CONFIG.activationThresholdTemp) {
+        barColor = '#f59e0b';
+    }
+    ctx.fillStyle = barColor;
+    ctx.fillRect(gaugeX, gaugeY, gaugeW * fillRatio, gaugeH);
+
+    // Exact activation threshold marker
+    const threshX = gaugeX + gaugeW * thresholdRatio;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(threshX, gaugeY - 3);
+    ctx.lineTo(threshX, gaugeY + gaugeH + 3);
+    ctx.stroke();
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '9px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`${CONFIG.activationThresholdTemp}°C`, threshX - 12, gaugeY + gaugeH + 11);
+}
+
 function drawFrostParticles() {
     for (const p of frostParticles) {
         ctx.fillStyle = `rgba(186, 230, 253, ${p.alpha})`;
@@ -569,6 +654,7 @@ function render() {
     drawCryoPulses();
     drawPlayer();
     drawFrostParticles();
+    drawHeatGauge();
     drawCrosshair();
 
     if (gameState.isPaused) {

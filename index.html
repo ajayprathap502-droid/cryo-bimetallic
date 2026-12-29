@@ -19,6 +19,14 @@
                     <span class="metric-value" id="ui-temp">-196.4 °C</span>
                 </div>
                 <div class="metric">
+                    <span class="metric-label">HEAT LEVEL</span>
+                    <span class="metric-value" id="ui-heat-level">0%</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">THRESHOLD</span>
+                    <span class="metric-value" id="ui-threshold">-80.0 °C</span>
+                </div>
+                <div class="metric">
                     <span class="metric-label">SCORE</span>
                     <span class="metric-value" id="ui-score">0</span>
                 </div>
@@ -40,7 +48,7 @@
             <span>MOVE: <strong>WASD</strong> / <strong>ARROWS</strong></span>
             <span>DASH: <strong>SHIFT</strong> / <strong>SPACE</strong></span>
             <span>AIM &amp; PULSE: <strong>MOUSE</strong></span>
-            <span>CONTAINMENT: <strong class="status-ok">NOMINAL</strong></span>
+            <span>CONTAINMENT: <strong id="ui-status" class="status-ok">NOMINAL</strong></span>
         </footer>
     </div>
     <script src="game.js"></script>
