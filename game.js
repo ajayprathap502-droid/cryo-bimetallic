@@ -14,6 +14,10 @@ const CONFIG = {
     dashDuration: 0.16,     // seconds
     dashCooldown: 0.9,      // seconds
     frostParticleCount: 45,
+    nominalTemp: -196,      // °C
+    maxHeatTemp: 60,        // °C
+    stripHeatRate: 14,      // °C per second ambient heat drift
+    pulseCoolAmount: 65,    // °C cooled per cryo-pulse hit
 };
 
 // ==========================================
@@ -74,6 +78,14 @@ const mouse = {
 
 // Visual cryo-pulses triggered by mouse click
 const cryoPulses = [];
+
+// Frost valve bimetallic strip components
+const bimetallicValves = [
+    { x: 180, y: 190, width: 64, temp: -196, bend: 0, valveOpen: 0, heatRate: 12 },
+    { x: 620, y: 190, width: 64, temp: -140, bend: 0.22, valveOpen: 0.22, heatRate: 16 },
+    { x: 180, y: 410, width: 64, temp: -196, bend: 0, valveOpen: 0, heatRate: 15 },
+    { x: 620, y: 410, width: 64, temp: -110, bend: 0.34, valveOpen: 0.34, heatRate: 13 },
+];
 
 // Cryogenic storage pods along the vault perimeter
 const cryoPods = [
@@ -142,6 +154,18 @@ function triggerCryoPulse() {
         maxRadius: 95,
         alpha: 0.9,
     });
+
+    // Cool nearby bimetallic frost valves
+    for (const valve of bimetallicValves) {
+        const dist = Math.hypot(valve.x - cx, valve.y - cy);
+        if (dist <= 115) {
+            const wasHot = valve.temp > -120;
+            valve.temp = Math.max(CONFIG.nominalTemp, valve.temp - CONFIG.pulseCoolAmount);
+            if (wasHot && valve.temp <= -120) {
+                gameState.score += 25;
+            }
+        }
+    }
 }
 
 function handleKeyDown(e) {
@@ -300,6 +324,18 @@ function update(dt) {
 
     updatePlayer(dt);
 
+    // Update bimetallic frost valves (heat response & bend-driven aperture)
+    let avgValveTemp = 0;
+    for (const valve of bimetallicValves) {
+        valve.temp = Math.min(CONFIG.maxHeatTemp, valve.temp + valve.heatRate * dt);
+        const normalizedHeat = (valve.temp - CONFIG.nominalTemp) / (CONFIG.maxHeatTemp - CONFIG.nominalTemp);
+        const targetBend = Math.max(0, Math.min(1, normalizedHeat));
+        valve.bend += (targetBend - valve.bend) * Math.min(1, 6 * dt);
+        valve.valveOpen = valve.bend;
+        avgValveTemp += valve.temp;
+    }
+    gameState.vaultTemp = avgValveTemp / bimetallicValves.length;
+
     // Update cryo-pulses
     for (let i = cryoPulses.length - 1; i >= 0; i--) {
         const pulse = cryoPulses[i];
@@ -406,6 +442,54 @@ function drawCryoPods() {
     }
 }
 
+function drawBimetallicValves() {
+    for (const valve of bimetallicValves) {
+        const halfW = valve.width / 2;
+        const deflect = valve.bend * 26; // bend deflection in pixels
+
+        // Valve housing base
+        ctx.fillStyle = '#0d1f30';
+        ctx.strokeStyle = valve.bend > 0.55 ? '#f59e0b' : '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.fillRect(valve.x - halfW - 10, valve.y - 22, valve.width + 20, 44);
+        ctx.strokeRect(valve.x - halfW - 10, valve.y - 22, valve.width + 20, 44);
+
+        // Valve aperture / frost vent indicator
+        ctx.fillStyle = `rgba(56, 189, 248, ${0.15 + valve.valveOpen * 0.45})`;
+        ctx.beginPath();
+        ctx.arc(valve.x, valve.y, 6 + valve.valveOpen * 10, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Layer 1: Low-expansion Steel/Invar strip (cool blue)
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(valve.x - halfW, valve.y - 2);
+        ctx.quadraticCurveTo(valve.x, valve.y - 2 - deflect, valve.x + halfW, valve.y - 2);
+        ctx.stroke();
+
+        // Layer 2: High-expansion Brass strip (warm amber)
+        ctx.strokeStyle = valve.bend > 0.55 ? '#fb923c' : '#d97706';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(valve.x - halfW, valve.y + 2);
+        ctx.quadraticCurveTo(valve.x, valve.y + 2 - deflect, valve.x + halfW, valve.y + 2);
+        ctx.stroke();
+
+        // Anchor clamps
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(valve.x - halfW - 4, valve.y - 7, 6, 14);
+        ctx.fillRect(valve.x + halfW - 2, valve.y - 7, 6, 14);
+
+        // Temperature label
+        ctx.fillStyle = valve.bend > 0.55 ? '#fdba74' : '#bae6fd';
+        ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${Math.round(valve.temp)}°C`, valve.x, valve.y + 36);
+        ctx.textAlign = 'left';
+    }
+}
+
 function drawCryoPulses() {
     for (const pulse of cryoPulses) {
         ctx.strokeStyle = `rgba(125, 211, 252, ${pulse.alpha})`;
@@ -481,6 +565,7 @@ function drawFrostParticles() {
 function render() {
     drawVaultBackground();
     drawCryoPods();
+    drawBimetallicValves();
     drawCryoPulses();
     drawPlayer();
     drawFrostParticles();
