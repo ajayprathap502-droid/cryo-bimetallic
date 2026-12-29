@@ -53,6 +53,10 @@ const gameState = {
     levelComplete: false,
     movesRemaining: 25, // generous beginner move allowance
     levelTimer: 45,     // tighter timing for Level 2+
+    latchedCount: 0,
+    feedbackText: 'Welcome to Cryo-Vault! Align strips & latch circuits.',
+    feedbackColor: '#7dd3fc',
+    feedbackTimer: 4.0,
     score: 0,
     level: 0,
     vaultTemp: -196.4,
@@ -167,6 +171,12 @@ const frostParticles = Array.from({ length: CONFIG.frostParticleCount }, () => (
 // ==========================================
 // Input Handling (Keyboard & Mouse)
 // ==========================================
+function showFeedback(text, color = '#7dd3fc', duration = 2.5) {
+    gameState.feedbackText = text;
+    gameState.feedbackColor = color;
+    gameState.feedbackTimer = duration;
+}
+
 function togglePause() {
     gameState.isPaused = !gameState.isPaused;
     btnPause.textContent = gameState.isPaused ? 'RESUME [P]' : 'PAUSE [P]';
@@ -276,6 +286,7 @@ function triggerCryoPulse() {
             frac.crackProgress = 0;
             frac.timer = 6.0;
             gameState.score += 30;
+            showFeedback('Frost fracture refrozen! +30', '#7dd3fc');
         }
     }
 
@@ -618,10 +629,18 @@ function update(dt) {
                 gameState.score += isExactMatch ? 150 : 100;
                 if (isExactMatch) {
                     gameState.movesRemaining += 3; // refund moves only on exact matches
+                    showFeedback('EXACT MATCH! +150 Score & +3 Moves', '#34d399');
+                } else {
+                    showFeedback('Circuit Latched! +100 Score', '#34d399');
                 }
             }
         }
         if (latch.isLatched) latchedCount++;
+    }
+    gameState.latchedCount = latchedCount;
+
+    if (gameState.feedbackTimer > 0) {
+        gameState.feedbackTimer = Math.max(0, gameState.feedbackTimer - dt);
     }
 
     // Tighter timing countdown in Level 2+
@@ -1223,6 +1242,33 @@ function drawHeatGauge() {
     ctx.fillStyle = lowMoves ? '#fca5a5' : '#bae6fd';
     ctx.font = 'bold 12px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(`MOVES: ${gameState.movesRemaining}`, movesX + 12, gaugeY + 9);
+
+    // Circuit status badge
+    const circX = movesX + 120;
+    ctx.fillStyle = 'rgba(6, 15, 24, 0.82)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.fillRect(circX, gaugeY - 18, 130, 44);
+    ctx.strokeRect(circX, gaugeY - 18, 130, 44);
+
+    ctx.fillStyle = gameState.latchedCount === circuitLatches.length ? '#34d399' : '#bae6fd';
+    ctx.font = 'bold 12px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`CIRCUITS: ${gameState.latchedCount}/${circuitLatches.length}`, circX + 12, gaugeY + 9);
+
+    // Live feedback message banner
+    if (gameState.feedbackTimer > 0 && gameState.feedbackText) {
+        ctx.fillStyle = 'rgba(6, 15, 24, 0.85)';
+        ctx.strokeStyle = gameState.feedbackColor;
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(200, 66, 400, 26);
+        ctx.strokeRect(200, 66, 400, 26);
+
+        ctx.fillStyle = gameState.feedbackColor;
+        ctx.font = 'bold 11px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(gameState.feedbackText, CONFIG.canvasWidth / 2, 83);
+        ctx.textAlign = 'left';
+    }
 }
 
 function drawFrostParticles() {
