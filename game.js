@@ -50,6 +50,7 @@ const gameState = {
     tutorialStep: 1,  // 1: align strip, 2: latch switch, 3: cryo-pulse
     levelComplete: false,
     movesRemaining: 25, // generous beginner move allowance
+    levelTimer: 45,     // tighter timing for Level 2+
     score: 0,
     level: 0,
     vaultTemp: -196.4,
@@ -101,10 +102,10 @@ const bimetallicValves = [
 
 // Circuit latches & target switches paired with each bimetallic strip
 const circuitLatches = [
-    { valveIndex: 0, switchX: 110, switchY: 120, radius: 16, isLatched: false },
-    { valveIndex: 1, switchX: 690, switchY: 120, radius: 16, isLatched: false },
-    { valveIndex: 2, switchX: 110, switchY: 480, radius: 16, isLatched: false },
-    { valveIndex: 3, switchX: 690, switchY: 480, radius: 16, isLatched: false },
+    { valveIndex: 0, switchX: 110, switchY: 120, radius: 16, isLatched: false, exactOnly: false },
+    { valveIndex: 1, switchX: 690, switchY: 120, radius: 16, isLatched: false, exactOnly: true },
+    { valveIndex: 2, switchX: 110, switchY: 480, radius: 16, isLatched: false, exactOnly: false },
+    { valveIndex: 3, switchX: 690, switchY: 480, radius: 16, isLatched: false, exactOnly: true },
 ];
 
 // Dangerous thermal/cryo-vent areas the player is prevented from touching
@@ -550,14 +551,30 @@ function update(dt) {
     let latchedCount = 0;
     for (const latch of circuitLatches) {
         const valve = bimetallicValves[latch.valveIndex];
-        if (!latch.isLatched && valve.isActivated) {
+        const canActivate =
+            gameState.level >= 2 && latch.exactOnly
+                ? valve.temp >= -85 && valve.temp <= -65
+                : valve.isActivated;
+
+        if (!latch.isLatched && canActivate) {
             const dist = Math.hypot(pCx - latch.switchX, pCy - latch.switchY);
             if (dist <= pRadius + latch.radius) {
                 latch.isLatched = true;
-                gameState.score += 100;
+                gameState.score += latch.exactOnly && gameState.level >= 2 ? 150 : 100;
             }
         }
         if (latch.isLatched) latchedCount++;
+    }
+
+    // Tighter timing countdown in Level 2+
+    if (gameState.mode === 'vault' && gameState.level >= 2 && !gameState.levelComplete) {
+        gameState.levelTimer = Math.max(0, gameState.levelTimer - dt);
+        if (gameState.levelTimer <= 0) {
+            gameState.levelTimer = 45;
+            for (const latch of circuitLatches) {
+                latch.isLatched = false;
+            }
+        }
     }
 
     // Tutorial Room progression
@@ -857,7 +874,10 @@ function drawHazardZones() {
 function drawCircuitLatches() {
     for (const latch of circuitLatches) {
         const valve = bimetallicValves[latch.valveIndex];
-        const ready = valve.isActivated && !latch.isLatched;
+        const ready =
+            gameState.level >= 2 && latch.exactOnly
+                ? valve.temp >= -85 && valve.temp <= -65 && !latch.isLatched
+                : valve.isActivated && !latch.isLatched;
 
         // Circuit trace connecting thermal strip to target switch
         ctx.strokeStyle = latch.isLatched
@@ -892,6 +912,14 @@ function drawCircuitLatches() {
         ctx.beginPath();
         ctx.arc(latch.switchX, latch.switchY, 5, 0, Math.PI * 2);
         ctx.fill();
+
+        if (gameState.level >= 2 && latch.exactOnly) {
+            ctx.fillStyle = '#bae6fd';
+            ctx.font = 'bold 8px "Segoe UI", system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('EXACT -80°C', latch.switchX, latch.switchY + latch.radius + 11);
+            ctx.textAlign = 'left';
+        }
     }
 
     // Dual-target pair link lines in Level 2+
