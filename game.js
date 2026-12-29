@@ -972,9 +972,20 @@ function drawFrostFractures() {
             ctx.strokeStyle = '#f87171';
             ctx.lineWidth = 2.5;
             ctx.beginPath();
-            ctx.arc(frac.x, frac.y, frac.radius, 0, Math.PI * 2);
+            ctx.arc(frac.x, frac.y, frac.radius + pulse * 2.5, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
+
+            // Rotating crystalline fracture shards
+            ctx.strokeStyle = 'rgba(254, 202, 202, 0.75)';
+            ctx.lineWidth = 1.5;
+            for (let i = 0; i < 6; i++) {
+                const a = gameState.elapsedTime * 0.8 + (i * Math.PI) / 3;
+                ctx.beginPath();
+                ctx.moveTo(frac.x + Math.cos(a) * 6, frac.y + Math.sin(a) * 6);
+                ctx.lineTo(frac.x + Math.cos(a) * (frac.radius - 3), frac.y + Math.sin(a) * (frac.radius - 3));
+                ctx.stroke();
+            }
 
             ctx.fillStyle = '#fca5a5';
             ctx.font = 'bold 8px "Segoe UI", system-ui, sans-serif';
@@ -1077,6 +1088,17 @@ function drawCircuitLatches() {
         ctx.stroke();
         ctx.setLineDash([]);
 
+        // Animated traveling energy pulse along active/latched circuit trace
+        if (ready || latch.isLatched) {
+            const t = (gameState.elapsedTime * (latch.isLatched ? 1.8 : 1.0)) % 1;
+            const px = valve.x + (latch.switchX - valve.x) * t;
+            const py = valve.y + (latch.switchY - valve.y) * t;
+            ctx.fillStyle = latch.isLatched ? '#6ee7b7' : '#fde68a';
+            ctx.beginPath();
+            ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
         // Target switch pad
         ctx.fillStyle = latch.isLatched
             ? 'rgba(52, 211, 153, 0.25)'
@@ -1137,6 +1159,13 @@ function drawBimetallicValves() {
         ctx.lineWidth = 2;
         ctx.fillRect(valve.x - halfW - 10, valve.y - 22, valve.width + 20, 44);
         ctx.strokeRect(valve.x - halfW - 10, valve.y - 22, valve.width + 20, 44);
+
+        // Subtle thermal shimmer aura when heated
+        if (valve.bend > 0.25) {
+            const shimmer = 0.5 + 0.5 * Math.sin(gameState.elapsedTime * 4 + valve.x);
+            ctx.fillStyle = `rgba(251, 146, 60, ${0.08 + shimmer * 0.08})`;
+            ctx.fillRect(valve.x - halfW - 14, valve.y - 26, valve.width + 28, 52);
+        }
 
         // Valve aperture / frost vent indicator
         ctx.fillStyle = `rgba(56, 189, 248, ${0.15 + valve.valveOpen * 0.45})`;
