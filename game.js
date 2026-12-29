@@ -6,8 +6,13 @@ const CONFIG = {
     canvasHeight: 600,
     backgroundColor: '#07121c',
     gridSize: 40,
-    playerSpeed: 280, // pixels per second
+    playerSpeed: 280,       // max movement speed (px/s)
+    playerAccel: 1800,      // acceleration (px/s^2)
+    playerFriction: 10,     // damping factor
     playerSize: 34,
+    dashSpeed: 680,
+    dashDuration: 0.16,     // seconds
+    dashCooldown: 0.9,      // seconds
     frostParticleCount: 45,
 };
 
@@ -41,11 +46,16 @@ const gameState = {
 const player = {
     x: CONFIG.canvasWidth / 2 - CONFIG.playerSize / 2,
     y: CONFIG.canvasHeight / 2 - CONFIG.playerSize / 2,
+    vx: 0,
+    vy: 0,
     width: CONFIG.playerSize,
     height: CONFIG.playerSize,
-    speed: CONFIG.playerSpeed,
-    facingX: 0,
-    facingY: -1,
+    angle: -Math.PI / 2,
+    isDashing: false,
+    dashTimer: 0,
+    dashCooldownTimer: 0,
+    dashDirX: 0,
+    dashDirY: 0,
 };
 
 const keys = {
@@ -54,6 +64,16 @@ const keys = {
     left: false,
     right: false,
 };
+
+const mouse = {
+    x: CONFIG.canvasWidth / 2,
+    y: CONFIG.canvasHeight / 2 - 80,
+    isDown: false,
+    active: false,
+};
+
+// Visual cryo-pulses triggered by mouse click
+const cryoPulses = [];
 
 // Cryogenic storage pods along the vault perimeter
 const cryoPods = [
@@ -78,11 +98,50 @@ const frostParticles = Array.from({ length: CONFIG.frostParticleCount }, () => (
 }));
 
 // ==========================================
-// Input Handling
+// Input Handling (Keyboard & Mouse)
 // ==========================================
 function togglePause() {
     gameState.isPaused = !gameState.isPaused;
     btnPause.textContent = gameState.isPaused ? 'RESUME [P]' : 'PAUSE [P]';
+}
+
+function triggerDash() {
+    if (gameState.isPaused || player.isDashing || player.dashCooldownTimer > 0) return;
+
+    let dx = 0;
+    let dy = 0;
+    if (keys.up) dy -= 1;
+    if (keys.down) dy += 1;
+    if (keys.left) dx -= 1;
+    if (keys.right) dx += 1;
+
+    if (dx === 0 && dy === 0) {
+        dx = Math.cos(player.angle);
+        dy = Math.sin(player.angle);
+    } else {
+        const len = Math.hypot(dx, dy);
+        dx /= len;
+        dy /= len;
+    }
+
+    player.isDashing = true;
+    player.dashTimer = CONFIG.dashDuration;
+    player.dashCooldownTimer = CONFIG.dashCooldown;
+    player.dashDirX = dx;
+    player.dashDirY = dy;
+}
+
+function triggerCryoPulse() {
+    if (gameState.isPaused) return;
+    const cx = player.x + player.width / 2;
+    const cy = player.y + player.height / 2;
+    cryoPulses.push({
+        x: cx,
+        y: cy,
+        radius: 14,
+        maxRadius: 95,
+        alpha: 0.9,
+    });
 }
 
 function handleKeyDown(e) {
@@ -106,6 +165,11 @@ function handleKeyDown(e) {
         case 'd':
         case 'D':
             keys.right = true;
+            break;
+        case 'Shift':
+        case ' ':
+            e.preventDefault();
+            triggerDash();
             break;
         case 'p':
         case 'P':
@@ -139,50 +203,112 @@ function handleKeyUp(e) {
     }
 }
 
+function updateMousePosition(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * CONFIG.canvasWidth;
+    mouse.y = ((e.clientY - rect.top) / rect.height) * CONFIG.canvasHeight;
+    mouse.active = true;
+}
+
 window.addEventListener('keydown', handleKeyDown);
 window.addEventListener('keyup', handleKeyUp);
 btnPause.addEventListener('click', togglePause);
 
+canvas.addEventListener('mousemove', updateMousePosition);
+canvas.addEventListener('mousedown', (e) => {
+    updateMousePosition(e);
+    if (e.button === 0) {
+        mouse.isDown = true;
+        triggerCryoPulse();
+    } else if (e.button === 2) {
+        triggerDash();
+    }
+});
+window.addEventListener('mouseup', (e) => {
+    if (e.button === 0) mouse.isDown = false;
+});
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
 // ==========================================
 // Update Logic
 // ==========================================
-function update(dt) {
-    if (gameState.isPaused) return;
-
-    gameState.elapsedTime += dt;
-
-    // Subtle temperature fluctuation for atmosphere
-    const temp = gameState.vaultTemp + Math.sin(gameState.elapsedTime * 0.8) * 0.3;
-    uiTemp.textContent = `${temp.toFixed(1)} °C`;
-    uiScore.textContent = gameState.score;
-    uiLevel.textContent = gameState.level;
-
-    // Player movement
-    let dx = 0;
-    let dy = 0;
-
-    if (keys.up) dy -= 1;
-    if (keys.down) dy += 1;
-    if (keys.left) dx -= 1;
-    if (keys.right) dx += 1;
-
-    if (dx !== 0 || dy !== 0) {
-        if (dx !== 0 && dy !== 0) {
-            const inv = 1 / Math.SQRT2;
-            dx *= inv;
-            dy *= inv;
-        }
-        player.facingX = dx;
-        player.facingY = dy;
+function updatePlayer(dt) {
+    if (player.dashCooldownTimer > 0) {
+        player.dashCooldownTimer = Math.max(0, player.dashCooldownTimer - dt);
     }
 
-    player.x += dx * player.speed * dt;
-    player.y += dy * player.speed * dt;
+    if (player.isDashing) {
+        player.dashTimer -= dt;
+        player.vx = player.dashDirX * CONFIG.dashSpeed;
+        player.vy = player.dashDirY * CONFIG.dashSpeed;
+        if (player.dashTimer <= 0) {
+            player.isDashing = false;
+        }
+    } else {
+        let inputX = 0;
+        let inputY = 0;
+        if (keys.up) inputY -= 1;
+        if (keys.down) inputY += 1;
+        if (keys.left) inputX -= 1;
+        if (keys.right) inputX += 1;
+
+        if (inputX !== 0 || inputY !== 0) {
+            const len = Math.hypot(inputX, inputY);
+            inputX /= len;
+            inputY /= len;
+
+            player.vx += inputX * CONFIG.playerAccel * dt;
+            player.vy += inputY * CONFIG.playerAccel * dt;
+
+            const speed = Math.hypot(player.vx, player.vy);
+            if (speed > CONFIG.playerSpeed) {
+                player.vx = (player.vx / speed) * CONFIG.playerSpeed;
+                player.vy = (player.vy / speed) * CONFIG.playerSpeed;
+            }
+        } else {
+            const damping = Math.exp(-CONFIG.playerFriction * dt);
+            player.vx *= damping;
+            player.vy *= damping;
+        }
+    }
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
 
     // Keep player inside vault walkway bounds
     const margin = 24;
     player.x = Math.max(margin, Math.min(CONFIG.canvasWidth - margin - player.width, player.x));
     player.y = Math.max(margin, Math.min(CONFIG.canvasHeight - margin - player.height, player.y));
+
+    // Aim player toward mouse cursor
+    if (mouse.active) {
+        const cx = player.x + player.width / 2;
+        const cy = player.y + player.height / 2;
+        player.angle = Math.atan2(mouse.y - cy, mouse.x - cx);
+    }
+}
+
+function update(dt) {
+    if (gameState.isPaused) return;
+
+    gameState.elapsedTime += dt;
+
+    const temp = gameState.vaultTemp + Math.sin(gameState.elapsedTime * 0.8) * 0.3;
+    uiTemp.textContent = `${temp.toFixed(1)} °C`;
+    uiScore.textContent = gameState.score;
+    uiLevel.textContent = gameState.level;
+
+    updatePlayer(dt);
+
+    // Update cryo-pulses
+    for (let i = cryoPulses.length - 1; i >= 0; i--) {
+        const pulse = cryoPulses[i];
+        pulse.radius += 260 * dt;
+        pulse.alpha = Math.max(0, 1 - pulse.radius / pulse.maxRadius);
+        if (pulse.radius >= pulse.maxRadius) {
+            cryoPulses.splice(i, 1);
+        }
+    }
 
     // Update drifting frost particles
     for (const p of frostParticles) {
@@ -202,7 +328,6 @@ function update(dt) {
 // Rendering Helpers (Cryogenic Vault)
 // ==========================================
 function drawVaultBackground() {
-    // Deep cryo-slate gradient floor
     const bgGrad = ctx.createRadialGradient(
         CONFIG.canvasWidth / 2,
         CONFIG.canvasHeight / 2,
@@ -216,7 +341,6 @@ function drawVaultBackground() {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, CONFIG.canvasWidth, CONFIG.canvasHeight);
 
-    // Metallic floor grid
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
     ctx.lineWidth = 1;
     for (let x = 0; x <= CONFIG.canvasWidth; x += CONFIG.gridSize) {
@@ -232,7 +356,6 @@ function drawVaultBackground() {
         ctx.stroke();
     }
 
-    // Central cryo-chamber floor ring
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -245,7 +368,6 @@ function drawVaultBackground() {
     ctx.arc(CONFIG.canvasWidth / 2, CONFIG.canvasHeight / 2, 145, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Bimetallic thermal conduits along top & bottom
     ctx.fillStyle = '#0f2537';
     ctx.fillRect(0, 0, CONFIG.canvasWidth, 18);
     ctx.fillRect(0, CONFIG.canvasHeight - 18, CONFIG.canvasWidth, 18);
@@ -264,7 +386,6 @@ function drawCryoPods() {
     for (const pod of cryoPods) {
         const pulse = 0.65 + 0.35 * Math.sin(gameState.elapsedTime * 2.2 + pod.phase);
 
-        // Outer metallic housing
         ctx.fillStyle = '#102638';
         ctx.beginPath();
         ctx.arc(pod.x, pod.y, pod.radius, 0, Math.PI * 2);
@@ -274,7 +395,6 @@ function drawCryoPods() {
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        // Glowing cryo-core
         const coreGrad = ctx.createRadialGradient(pod.x, pod.y, 2, pod.x, pod.y, pod.radius - 5);
         coreGrad.addColorStop(0, `rgba(186, 230, 253, ${0.9 * pulse})`);
         coreGrad.addColorStop(0.55, `rgba(56, 189, 248, ${0.55 * pulse})`);
@@ -286,33 +406,66 @@ function drawCryoPods() {
     }
 }
 
+function drawCryoPulses() {
+    for (const pulse of cryoPulses) {
+        ctx.strokeStyle = `rgba(125, 211, 252, ${pulse.alpha})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(pulse.x, pulse.y, pulse.radius, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+}
+
 function drawPlayer() {
     const cx = player.x + player.width / 2;
     const cy = player.y + player.height / 2;
 
-    // Subtle cryo-aura
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    // Cryo-aura (brighter when dashing)
+    ctx.fillStyle = player.isDashing ? 'rgba(125, 211, 252, 0.28)' : 'rgba(56, 189, 248, 0.14)';
     ctx.beginPath();
-    ctx.arc(cx, cy, player.width * 0.72, 0, Math.PI * 2);
+    ctx.arc(cx, cy, player.width * 0.75, 0, Math.PI * 2);
     ctx.fill();
 
-    // Metallic chassis
-    ctx.fillStyle = '#1e3a52';
+    // Rotated metallic cryo-unit chassis
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(player.angle);
+
+    const halfW = player.width / 2;
+    const halfH = player.height / 2;
+
+    ctx.fillStyle = player.isDashing ? '#295273' : '#1e3a52';
     ctx.strokeStyle = '#7dd3fc';
     ctx.lineWidth = 2;
-    ctx.fillRect(player.x, player.y, player.width, player.height);
-    ctx.strokeRect(player.x, player.y, player.width, player.height);
+    ctx.fillRect(-halfW, -halfH, player.width, player.height);
+    ctx.strokeRect(-halfW, -halfH, player.width, player.height);
 
     // Inner glowing core
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
-    ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+    ctx.arc(0, 0, 6, 0, Math.PI * 2);
     ctx.fill();
 
-    // Directional visor / indicator
+    // Forward directional visor
     ctx.fillStyle = '#e0f2fe';
     ctx.beginPath();
-    ctx.arc(cx + player.facingX * 9, cy + player.facingY * 9, 3, 0, Math.PI * 2);
+    ctx.arc(halfW - 5, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function drawCrosshair() {
+    if (!mouse.active || gameState.isPaused) return;
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.65)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, 8, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, 2, 0, Math.PI * 2);
     ctx.fill();
 }
 
@@ -328,8 +481,10 @@ function drawFrostParticles() {
 function render() {
     drawVaultBackground();
     drawCryoPods();
+    drawCryoPulses();
     drawPlayer();
     drawFrostParticles();
+    drawCrosshair();
 
     if (gameState.isPaused) {
         ctx.fillStyle = 'rgba(4, 10, 18, 0.68)';
