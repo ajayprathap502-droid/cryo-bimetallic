@@ -45,8 +45,10 @@ const btnPause = document.getElementById('btn-pause');
 const gameState = {
     isRunning: true,
     isPaused: false,
+    mode: 'tutorial', // 'tutorial' -> 'vault'
+    tutorialStep: 1,  // 1: align strip, 2: latch switch, 3: cryo-pulse
     score: 0,
-    level: 1,
+    level: 0,
     vaultTemp: -196.4,
     heatLevelPercent: 0,
     activeValves: 0,
@@ -216,6 +218,16 @@ function triggerCryoPulse() {
             frac.crackProgress = 0;
             frac.timer = 6.0;
             gameState.score += 30;
+        }
+    }
+
+    // Complete Tutorial Step 3 on Cryo-Pulse
+    if (gameState.mode === 'tutorial' && gameState.tutorialStep === 3) {
+        gameState.mode = 'vault';
+        gameState.level = 1;
+        gameState.score += 100;
+        for (const latch of circuitLatches) {
+            latch.isLatched = false;
         }
     }
 }
@@ -504,8 +516,20 @@ function update(dt) {
         if (latch.isLatched) latchedCount++;
     }
 
-    // Advance level when all circuit latches are activated
-    if (latchedCount === circuitLatches.length) {
+    // Tutorial Room progression
+    if (gameState.mode === 'tutorial') {
+        const tutValve = bimetallicValves[0];
+        const tutLatch = circuitLatches[0];
+
+        if (gameState.tutorialStep === 1 && tutValve.isActivated) {
+            gameState.tutorialStep = 2;
+        } else if (gameState.tutorialStep === 2 && tutLatch.isLatched) {
+            gameState.tutorialStep = 3;
+        }
+    }
+
+    // Advance level when all circuit latches are activated (main vault)
+    if (gameState.mode === 'vault' && latchedCount === circuitLatches.length) {
         gameState.level += 1;
         gameState.score += 250;
         for (const latch of circuitLatches) {
@@ -922,6 +946,29 @@ function drawCrosshair() {
     ctx.fill();
 }
 
+function drawTutorialOverlay() {
+    if (gameState.mode !== 'tutorial') return;
+
+    const messages = {
+        1: 'TUTORIAL 1/3: Wait for the bimetallic strip to heat past -80°C and align.',
+        2: 'TUTORIAL 2/3: Move onto the glowing amber Target Switch to activate the Circuit Latch!',
+        3: 'TUTORIAL 3/3: Left-Click to fire a Cryo-Pulse and cool the strip!',
+    };
+
+    const msg = messages[gameState.tutorialStep] || '';
+    ctx.fillStyle = 'rgba(6, 15, 24, 0.88)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(160, 540, 480, 34);
+    ctx.strokeRect(160, 540, 480, 34);
+
+    ctx.fillStyle = '#e0f2fe';
+    ctx.font = 'bold 12px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(msg, CONFIG.canvasWidth / 2, 561);
+    ctx.textAlign = 'left';
+}
+
 function drawHeatGauge() {
     const gaugeX = 24;
     const gaugeY = 26;
@@ -984,17 +1031,20 @@ function drawFrostParticles() {
 
 function render() {
     drawVaultBackground();
-    drawRestrictedAreas();
-    drawFrostFractures();
-    drawHazardZones();
+    if (gameState.mode === 'vault') {
+        drawRestrictedAreas();
+        drawFrostFractures();
+        drawHazardZones();
+        drawMovingObjects();
+    }
     drawCryoPods();
     drawCircuitLatches();
     drawBimetallicValves();
-    drawMovingObjects();
     drawCryoPulses();
     drawPlayer();
     drawFrostParticles();
     drawHeatGauge();
+    drawTutorialOverlay();
     drawCrosshair();
 
     if (gameState.isPaused) {
