@@ -118,7 +118,14 @@ const restrictedAreas = [
 // Smoothly moving cryo-patrol objects
 const movingObjects = [
     { baseX: 330, baseY: 190, rangeX: 70, rangeY: 0, speed: 1.4, radius: 12, x: 330, y: 190 },
-    { baseX: 470, baseY: 410, rangeX: 70, rangeY: 0, speed: 1.4, radius: 12, x: 470, y: 410 },
+    { baseX: 470, baseY: 410, rangeX: 70, rangeY: 0, speed: 1.4, speed: 1.4, radius: 12, x: 470, y: 410 },
+];
+
+// Brittle frost fracture obstacles that activate during gameplay
+const frostFractures = [
+    { x: 220, y: 300, radius: 26, state: 'intact', timer: 3.0, crackProgress: 0 },
+    { x: 580, y: 300, radius: 26, state: 'intact', timer: 6.0, crackProgress: 0 },
+    { x: 400, y: 215, radius: 24, state: 'intact', timer: 9.0, crackProgress: 0 },
 ];
 
 // Cryogenic storage pods along the vault perimeter
@@ -198,6 +205,17 @@ function triggerCryoPulse() {
             if (wasHot && valve.temp <= -120) {
                 gameState.score += 25;
             }
+        }
+    }
+
+    // Refreeze cracking or fractured frost obstacles
+    for (const frac of frostFractures) {
+        const dist = Math.hypot(frac.x - cx, frac.y - cy);
+        if (dist <= 115 && frac.state !== 'intact') {
+            frac.state = 'intact';
+            frac.crackProgress = 0;
+            frac.timer = 6.0;
+            gameState.score += 30;
         }
     }
 }
@@ -395,6 +413,20 @@ function updatePlayer(dt) {
         }
     }
 
+    // Prevent player from touching active fractured frost obstacles
+    for (const frac of frostFractures) {
+        if (frac.state === 'fractured') {
+            const res = resolveCircleCircle(pCx, pCy, playerRadius, frac.x, frac.y, frac.radius + 3);
+            if (res.hit) {
+                pCx = res.x;
+                pCy = res.y;
+                player.vx *= -0.25;
+                player.vy *= -0.25;
+                player.isDashing = false;
+            }
+        }
+    }
+
     for (const area of restrictedAreas) {
         const res = resolveCircleAABB(pCx, pCy, playerRadius, area);
         if (res.hit) {
@@ -437,6 +469,21 @@ function update(dt) {
     for (const obj of movingObjects) {
         obj.x = obj.baseX + Math.sin(gameState.elapsedTime * obj.speed) * obj.rangeX;
         obj.y = obj.baseY + Math.cos(gameState.elapsedTime * obj.speed) * obj.rangeY;
+    }
+
+    // Update brittle frost fracture obstacles (activate during gameplay)
+    for (const frac of frostFractures) {
+        if (frac.state === 'intact') {
+            frac.timer -= dt;
+            if (frac.timer <= 0) {
+                frac.state = 'cracking';
+            }
+        } else if (frac.state === 'cracking') {
+            frac.crackProgress = Math.min(1, frac.crackProgress + dt * 0.45);
+            if (frac.crackProgress >= 1) {
+                frac.state = 'fractured';
+            }
+        }
     }
 
     // Check collision between player and target switches to activate circuit latches
@@ -608,6 +655,58 @@ function drawCryoPods() {
         ctx.beginPath();
         ctx.arc(pod.x, pod.y, pod.radius - 5, 0, Math.PI * 2);
         ctx.fill();
+    }
+}
+
+function drawFrostFractures() {
+    for (const frac of frostFractures) {
+        if (frac.state === 'intact') {
+            ctx.fillStyle = 'rgba(125, 211, 252, 0.12)';
+            ctx.strokeStyle = 'rgba(125, 211, 252, 0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(frac.x, frac.y, frac.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+        } else if (frac.state === 'cracking') {
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.15)';
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(frac.x, frac.y, frac.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Jagged crack lines
+            ctx.strokeStyle = '#fef3c7';
+            ctx.lineWidth = 1.5;
+            for (let i = 0; i < 4; i++) {
+                const a = (i * Math.PI) / 2 + 0.3;
+                ctx.beginPath();
+                ctx.moveTo(frac.x, frac.y);
+                ctx.lineTo(
+                    frac.x + Math.cos(a) * frac.radius * frac.crackProgress,
+                    frac.y + Math.sin(a) * frac.radius * frac.crackProgress
+                );
+                ctx.stroke();
+            }
+        } else {
+            // Active fractured danger zone
+            const pulse = 0.5 + 0.5 * Math.sin(gameState.elapsedTime * 5);
+            ctx.fillStyle = `rgba(239, 68, 68, ${0.18 + pulse * 0.12})`;
+            ctx.strokeStyle = '#f87171';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(frac.x, frac.y, frac.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#fca5a5';
+            ctx.font = 'bold 8px "Segoe UI", system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('FRACTURE', frac.x, frac.y + 3);
+            ctx.textAlign = 'left';
+        }
     }
 }
 
@@ -886,6 +985,7 @@ function drawFrostParticles() {
 function render() {
     drawVaultBackground();
     drawRestrictedAreas();
+    drawFrostFractures();
     drawHazardZones();
     drawCryoPods();
     drawCircuitLatches();
