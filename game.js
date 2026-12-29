@@ -39,6 +39,8 @@ const uiThreshold = document.getElementById('ui-threshold');
 const uiStatus = document.getElementById('ui-status');
 const uiMoves = document.getElementById('ui-moves');
 const btnPause = document.getElementById('btn-pause');
+const btnRestart = document.getElementById('btn-restart');
+const btnSkip = document.getElementById('btn-skip');
 
 // ==========================================
 // Game State & Variables
@@ -170,6 +172,44 @@ function togglePause() {
     btnPause.textContent = gameState.isPaused ? 'RESUME [P]' : 'PAUSE [P]';
 }
 
+function restartGame() {
+    gameState.isPaused = false;
+    gameState.mode = 'tutorial';
+    gameState.tutorialStep = 1;
+    gameState.levelComplete = false;
+    gameState.movesRemaining = 25;
+    gameState.levelTimer = 45;
+    gameState.score = 0;
+    gameState.level = 0;
+    btnPause.textContent = 'PAUSE [P]';
+
+    player.x = CONFIG.canvasWidth / 2 - CONFIG.playerSize / 2;
+    player.y = CONFIG.canvasHeight / 2 - CONFIG.playerSize / 2;
+    player.vx = 0;
+    player.vy = 0;
+    player.isDashing = false;
+
+    for (const latch of circuitLatches) {
+        latch.isLatched = false;
+    }
+    for (const frac of frostFractures) {
+        frac.state = 'intact';
+        frac.crackProgress = 0;
+        frac.timer = 4.0;
+    }
+}
+
+function skipTutorial() {
+    if (gameState.mode === 'tutorial') {
+        gameState.mode = 'vault';
+        gameState.level = 1;
+        gameState.movesRemaining = 25;
+        for (const latch of circuitLatches) {
+            latch.isLatched = false;
+        }
+    }
+}
+
 function triggerDash() {
     if (gameState.isPaused || gameState.levelComplete || player.isDashing || player.dashCooldownTimer > 0) return;
     if (gameState.mode === 'vault') {
@@ -279,7 +319,16 @@ function handleKeyDown(e) {
             break;
         case 'p':
         case 'P':
+        case 'Escape':
             togglePause();
+            break;
+        case 'r':
+        case 'R':
+            restartGame();
+            break;
+        case 't':
+        case 'T':
+            skipTutorial();
             break;
         case 'Enter':
             if (gameState.levelComplete) {
@@ -330,6 +379,8 @@ function updateMousePosition(e) {
 window.addEventListener('keydown', handleKeyDown);
 window.addEventListener('keyup', handleKeyUp);
 btnPause.addEventListener('click', togglePause);
+btnRestart.addEventListener('click', restartGame);
+btnSkip.addEventListener('click', skipTutorial);
 
 canvas.addEventListener('mousemove', updateMousePosition);
 canvas.addEventListener('mousedown', (e) => {
