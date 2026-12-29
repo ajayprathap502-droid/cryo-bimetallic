@@ -37,6 +37,7 @@ const uiTemp = document.getElementById('ui-temp');
 const uiHeatLevel = document.getElementById('ui-heat-level');
 const uiThreshold = document.getElementById('ui-threshold');
 const uiStatus = document.getElementById('ui-status');
+const uiMoves = document.getElementById('ui-moves');
 const btnPause = document.getElementById('btn-pause');
 
 // ==========================================
@@ -47,6 +48,8 @@ const gameState = {
     isPaused: false,
     mode: 'tutorial', // 'tutorial' -> 'vault'
     tutorialStep: 1,  // 1: align strip, 2: latch switch, 3: cryo-pulse
+    levelComplete: false,
+    movesRemaining: 25, // generous beginner move allowance
     score: 0,
     level: 0,
     vaultTemp: -196.4,
@@ -161,7 +164,10 @@ function togglePause() {
 }
 
 function triggerDash() {
-    if (gameState.isPaused || player.isDashing || player.dashCooldownTimer > 0) return;
+    if (gameState.isPaused || gameState.levelComplete || player.isDashing || player.dashCooldownTimer > 0) return;
+    if (gameState.mode === 'vault' && gameState.movesRemaining > 0) {
+        gameState.movesRemaining -= 1;
+    }
 
     let dx = 0;
     let dy = 0;
@@ -187,7 +193,10 @@ function triggerDash() {
 }
 
 function triggerCryoPulse() {
-    if (gameState.isPaused) return;
+    if (gameState.isPaused || gameState.levelComplete) return;
+    if (gameState.mode === 'vault' && gameState.movesRemaining > 0) {
+        gameState.movesRemaining -= 1;
+    }
     const cx = player.x + player.width / 2;
     const cy = player.y + player.height / 2;
     cryoPulses.push({
@@ -262,6 +271,16 @@ function handleKeyDown(e) {
         case 'p':
         case 'P':
             togglePause();
+            break;
+        case 'Enter':
+            if (gameState.levelComplete) {
+                gameState.levelComplete = false;
+                gameState.level += 1;
+                gameState.movesRemaining = 25;
+                for (const latch of circuitLatches) {
+                    latch.isLatched = false;
+                }
+            }
             break;
     }
 }
@@ -474,6 +493,7 @@ function update(dt) {
     uiTemp.textContent = `${temp.toFixed(1)} °C`;
     uiScore.textContent = gameState.score;
     uiLevel.textContent = gameState.level;
+    uiMoves.textContent = gameState.movesRemaining;
 
     updatePlayer(dt);
 
@@ -529,11 +549,16 @@ function update(dt) {
     }
 
     // Advance level when all circuit latches are activated (main vault)
-    if (gameState.mode === 'vault' && latchedCount === circuitLatches.length) {
-        gameState.level += 1;
+    if (gameState.mode === 'vault' && latchedCount === circuitLatches.length && !gameState.levelComplete) {
         gameState.score += 250;
-        for (const latch of circuitLatches) {
-            latch.isLatched = false;
+        if (gameState.level === 1) {
+            gameState.levelComplete = true;
+        } else {
+            gameState.level += 1;
+            gameState.movesRemaining = 25;
+            for (const latch of circuitLatches) {
+                latch.isLatched = false;
+            }
         }
     }
 
@@ -564,6 +589,7 @@ function update(dt) {
     uiThreshold.textContent = `${CONFIG.activationThresholdTemp.toFixed(1)} °C`;
     uiScore.textContent = gameState.score;
     uiLevel.textContent = gameState.level;
+    uiMoves.textContent = gameState.movesRemaining;
 
     if (gameState.vaultTemp >= CONFIG.criticalTemp) {
         uiStatus.textContent = 'CRITICAL';
@@ -946,6 +972,33 @@ function drawCrosshair() {
     ctx.fill();
 }
 
+function drawLevelCompleteOverlay() {
+    if (!gameState.levelComplete) return;
+
+    ctx.fillStyle = 'rgba(4, 12, 22, 0.78)';
+    ctx.fillRect(0, 0, CONFIG.canvasWidth, CONFIG.canvasHeight);
+
+    ctx.fillStyle = 'rgba(6, 20, 34, 0.95)';
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(190, 210, 420, 170);
+    ctx.strokeRect(190, 210, 420, 170);
+
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 26px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('LEVEL 1 COMPLETE — SUCCESS!', CONFIG.canvasWidth / 2, 265);
+
+    ctx.fillStyle = '#e0f2fe';
+    ctx.font = '15px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`Score: ${gameState.score}  |  Moves Left: ${gameState.movesRemaining}`, CONFIG.canvasWidth / 2, 305);
+
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = 'bold 13px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('Press ENTER to continue to Level 2', CONFIG.canvasWidth / 2, 345);
+    ctx.textAlign = 'left';
+}
+
 function drawTutorialOverlay() {
     if (gameState.mode !== 'tutorial') return;
 
@@ -1045,6 +1098,7 @@ function render() {
     drawFrostParticles();
     drawHeatGauge();
     drawTutorialOverlay();
+    drawLevelCompleteOverlay();
     drawCrosshair();
 
     if (gameState.isPaused) {
