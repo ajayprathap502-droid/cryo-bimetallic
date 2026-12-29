@@ -169,6 +169,105 @@ const frostParticles = Array.from({ length: CONFIG.frostParticleCount }, () => (
 }));
 
 // ==========================================
+// Web Audio API Sound & Ambient Music System
+// ==========================================
+const soundSystem = {
+    ctx: null,
+    musicStarted: false,
+    muted: false,
+
+    init() {
+        if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+        if (this.ctx && !this.musicStarted) {
+            this.startAmbientMusic();
+        }
+    },
+
+    startAmbientMusic() {
+        if (!this.ctx || this.musicStarted) return;
+        this.musicStarted = true;
+
+        const now = this.ctx.currentTime;
+        const masterGain = this.ctx.createGain();
+        masterGain.gain.setValueAtTime(0.04, now);
+        masterGain.connect(this.ctx.destination);
+
+        // Subtle cryogenic ambient pad (two detuned oscillators)
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        osc1.type = 'sine';
+        osc2.type = 'triangle';
+        osc1.frequency.setValueAtTime(110, now);
+        osc2.frequency.setValueAtTime(164.81, now);
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(320, now);
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(masterGain);
+
+        osc1.start();
+        osc2.start();
+    },
+
+    playTone(freq, duration, type = 'sine', volume = 0.12, slideTo = null) {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) {
+            osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+        }
+
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+    },
+
+    playDash() {
+        this.playTone(260, 0.14, 'triangle', 0.1, 110);
+    },
+
+    playPulse() {
+        this.playTone(520, 0.18, 'sine', 0.1, 880);
+    },
+
+    playLatch(isExact = false) {
+        this.playTone(440, 0.14, 'sine', 0.12, 660);
+        if (isExact) {
+            setTimeout(() => this.playTone(880, 0.22, 'triangle', 0.12), 90);
+        }
+    },
+
+    playWin() {
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((n, i) => {
+            setTimeout(() => this.playTone(n, 0.22, 'triangle', 0.12), i * 90);
+        });
+    },
+
+    playLose() {
+        this.playTone(300, 0.25, 'sawtooth', 0.09, 140);
+        setTimeout(() => this.playTone(180, 0.3, 'sawtooth', 0.09, 95), 160);
+    },
+};
+
+// ==========================================
 // Input Handling (Keyboard & Mouse)
 // ==========================================
 function showFeedback(text, color = '#7dd3fc', duration = 2.5) {
@@ -248,6 +347,7 @@ function triggerDash() {
     player.dashCooldownTimer = CONFIG.dashCooldown;
     player.dashDirX = dx;
     player.dashDirY = dy;
+    soundSystem.playDash();
 }
 
 function triggerCryoPulse() {
@@ -265,6 +365,7 @@ function triggerCryoPulse() {
         maxRadius: 95,
         alpha: 0.9,
     });
+    soundSystem.playPulse();
 
     // Cool nearby bimetallic frost valves
     for (const valve of bimetallicValves) {
@@ -302,6 +403,7 @@ function triggerCryoPulse() {
 }
 
 function handleKeyDown(e) {
+    soundSystem.init();
     switch (e.key) {
         case 'ArrowUp':
         case 'w':
@@ -395,6 +497,7 @@ btnSkip.addEventListener('click', skipTutorial);
 
 canvas.addEventListener('mousemove', updateMousePosition);
 canvas.addEventListener('mousedown', (e) => {
+    soundSystem.init();
     updateMousePosition(e);
     if (e.button === 0) {
         mouse.isDown = true;
@@ -633,6 +736,7 @@ function update(dt) {
                 } else {
                     showFeedback('Circuit Latched! +100 Score', '#34d399');
                 }
+                soundSystem.playLatch(isExactMatch);
             }
         }
         if (latch.isLatched) latchedCount++;
@@ -648,6 +752,8 @@ function update(dt) {
         gameState.levelTimer = Math.max(0, gameState.levelTimer - dt);
         if (gameState.levelTimer <= 0) {
             gameState.levelTimer = 45;
+            soundSystem.playLose();
+            showFeedback('Time expired! Circuits reset.', '#f87171');
             for (const latch of circuitLatches) {
                 latch.isLatched = false;
             }
@@ -669,6 +775,7 @@ function update(dt) {
     // Advance level when all circuit latches are activated (main vault)
     if (gameState.mode === 'vault' && latchedCount === circuitLatches.length && !gameState.levelComplete) {
         gameState.score += 250;
+        soundSystem.playWin();
         if (gameState.level === 1) {
             gameState.levelComplete = true;
         } else {
