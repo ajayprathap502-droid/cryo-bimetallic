@@ -681,7 +681,7 @@ function updatePlayer(dt) {
 }
 
 function update(dt) {
-    if (gameState.isPaused) return;
+    if (gameState.isPaused || gameState.levelComplete || gameState.gameResult) return;
 
     gameState.elapsedTime += dt;
 
@@ -1496,7 +1496,7 @@ function gameLoop(timestamp) {
         gameState.lastTime = timestamp;
     }
 
-    const dt = (timestamp - gameState.lastTime) / 1000;
+    const dt = Math.min(0.05, (timestamp - gameState.lastTime) / 1000);
     gameState.lastTime = timestamp;
 
     if (gameState.isRunning) {
