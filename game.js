@@ -51,6 +51,8 @@ const gameState = {
     mode: 'tutorial', // 'tutorial' -> 'vault'
     tutorialStep: 1,  // 1: align strip, 2: latch switch, 3: cryo-pulse
     levelComplete: false,
+    gameResult: null,   // 'win' | 'lose' | null
+    resultReason: '',
     movesRemaining: 25, // generous beginner move allowance
     levelTimer: 45,     // tighter timing for Level 2+
     latchedCount: 0,
@@ -286,6 +288,8 @@ function restartGame() {
     gameState.mode = 'tutorial';
     gameState.tutorialStep = 1;
     gameState.levelComplete = false;
+    gameState.gameResult = null;
+    gameState.resultReason = '';
     gameState.movesRemaining = 25;
     gameState.levelTimer = 45;
     gameState.score = 0;
@@ -747,15 +751,18 @@ function update(dt) {
         gameState.feedbackTimer = Math.max(0, gameState.feedbackTimer - dt);
     }
 
-    // Tighter timing countdown in Level 2+
-    if (gameState.mode === 'vault' && gameState.level >= 2 && !gameState.levelComplete) {
-        gameState.levelTimer = Math.max(0, gameState.levelTimer - dt);
-        if (gameState.levelTimer <= 0) {
-            gameState.levelTimer = 45;
+    // Tighter timing countdown & lose conditions in Level 2+
+    if (gameState.mode === 'vault' && !gameState.levelComplete && !gameState.gameResult) {
+        if (gameState.movesRemaining <= 0 && latchedCount < circuitLatches.length) {
+            gameState.gameResult = 'lose';
+            gameState.resultReason = 'OUT OF MOVES — CONTAINMENT FAILED';
             soundSystem.playLose();
-            showFeedback('Time expired! Circuits reset.', '#f87171');
-            for (const latch of circuitLatches) {
-                latch.isLatched = false;
+        } else if (gameState.level >= 2) {
+            gameState.levelTimer = Math.max(0, gameState.levelTimer - dt);
+            if (gameState.levelTimer <= 0) {
+                gameState.gameResult = 'lose';
+                gameState.resultReason = 'THERMAL TIMER EXPIRED — VAULT OVERHEATED';
+                soundSystem.playLose();
             }
         }
     }
@@ -773,17 +780,14 @@ function update(dt) {
     }
 
     // Advance level when all circuit latches are activated (main vault)
-    if (gameState.mode === 'vault' && latchedCount === circuitLatches.length && !gameState.levelComplete) {
+    if (gameState.mode === 'vault' && latchedCount === circuitLatches.length && !gameState.levelComplete && !gameState.gameResult) {
         gameState.score += 250;
         soundSystem.playWin();
         if (gameState.level === 1) {
             gameState.levelComplete = true;
         } else {
-            gameState.level += 1;
-            gameState.movesRemaining = 25;
-            for (const latch of circuitLatches) {
-                latch.isLatched = false;
-            }
+            gameState.gameResult = 'win';
+            gameState.resultReason = 'ALL DUAL-TARGET CIRCUITS STABILIZED!';
         }
     }
 
@@ -1266,6 +1270,38 @@ function drawCrosshair() {
     ctx.fill();
 }
 
+function drawEndStateOverlay() {
+    if (!gameState.gameResult) return;
+
+    const isWin = gameState.gameResult === 'win';
+    const accent = isWin ? '#34d399' : '#f87171';
+    const title = isWin ? 'VICTORY — VAULT STABILIZED!' : 'DEFEAT — SYSTEM FAILURE';
+
+    ctx.fillStyle = 'rgba(4, 10, 18, 0.82)';
+    ctx.fillRect(0, 0, CONFIG.canvasWidth, CONFIG.canvasHeight);
+
+    ctx.fillStyle = 'rgba(6, 20, 34, 0.96)';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(170, 205, 460, 185);
+    ctx.strokeRect(170, 205, 460, 185);
+
+    ctx.fillStyle = accent;
+    ctx.font = 'bold 26px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, CONFIG.canvasWidth / 2, 258);
+
+    ctx.fillStyle = '#e0f2fe';
+    ctx.font = '14px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(gameState.resultReason, CONFIG.canvasWidth / 2, 294);
+    ctx.fillText(`Final Score: ${gameState.score}  |  Moves Left: ${gameState.movesRemaining}`, CONFIG.canvasWidth / 2, 322);
+
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = 'bold 13px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('Press R or click RESTART to play again', CONFIG.canvasWidth / 2, 360);
+    ctx.textAlign = 'left';
+}
+
 function drawLevelCompleteOverlay() {
     if (!gameState.levelComplete) return;
 
@@ -1433,6 +1469,7 @@ function render() {
     drawHeatGauge();
     drawTutorialOverlay();
     drawLevelCompleteOverlay();
+    drawEndStateOverlay();
     drawCrosshair();
 
     if (gameState.isPaused) {
