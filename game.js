@@ -88,10 +88,25 @@ const cryoPulses = [];
 
 // Frost valve bimetallic strip components
 const bimetallicValves = [
-    { x: 180, y: 190, width: 64, temp: -196, bend: 0, valveOpen: 0, heatRate: 12 },
-    { x: 620, y: 190, width: 64, temp: -140, bend: 0.22, valveOpen: 0.22, heatRate: 16 },
-    { x: 180, y: 410, width: 64, temp: -196, bend: 0, valveOpen: 0, heatRate: 15 },
-    { x: 620, y: 410, width: 64, temp: -110, bend: 0.34, valveOpen: 0.34, heatRate: 13 },
+    { x: 180, y: 190, width: 64, temp: -196, bend: 0, valveOpen: 0, isActivated: false, heatRate: 12 },
+    { x: 620, y: 190, width: 64, temp: -140, bend: 0.22, valveOpen: 0.22, isActivated: false, heatRate: 16 },
+    { x: 180, y: 410, width: 64, temp: -196, bend: 0, valveOpen: 0, isActivated: false, heatRate: 15 },
+    { x: 620, y: 410, width: 64, temp: -110, bend: 0.34, valveOpen: 0.34, isActivated: false, heatRate: 13 },
+];
+
+// Circuit latches & target switches paired with each bimetallic strip
+const circuitLatches = [
+    { valveIndex: 0, switchX: 110, switchY: 120, radius: 16, isLatched: false },
+    { valveIndex: 1, switchX: 690, switchY: 120, radius: 16, isLatched: false },
+    { valveIndex: 2, switchX: 110, switchY: 480, radius: 16, isLatched: false },
+    { valveIndex: 3, switchX: 690, switchY: 480, radius: 16, isLatched: false },
+];
+
+// Dangerous thermal/cryo-vent areas the player is prevented from touching
+const hazardZones = [
+    { x: 400, y: 300, radius: 42, label: 'CORE VENT' },
+    { x: 400, y: 125, radius: 28, label: 'HIGH VOLT' },
+    { x: 400, y: 475, radius: 28, label: 'HIGH VOLT' },
 ];
 
 // Cryogenic storage pods along the vault perimeter
@@ -311,6 +326,30 @@ function updatePlayer(dt) {
     player.x = Math.max(margin, Math.min(CONFIG.canvasWidth - margin - player.width, player.x));
     player.y = Math.max(margin, Math.min(CONFIG.canvasHeight - margin - player.height, player.y));
 
+    // Prevent player from touching dangerous hazard zones
+    const playerRadius = player.width / 2;
+    let pCx = player.x + playerRadius;
+    let pCy = player.y + playerRadius;
+
+    for (const hazard of hazardZones) {
+        const dx = pCx - hazard.x;
+        const dy = pCy - hazard.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = playerRadius + hazard.radius + 4;
+
+        if (dist < minDist) {
+            const nx = dist > 0.001 ? dx / dist : 1;
+            const ny = dist > 0.001 ? dy / dist : 0;
+            pCx = hazard.x + nx * minDist;
+            pCy = hazard.y + ny * minDist;
+            player.x = pCx - playerRadius;
+            player.y = pCy - playerRadius;
+            player.vx *= -0.25;
+            player.vy *= -0.25;
+            player.isDashing = false;
+        }
+    }
+
     // Aim player toward mouse cursor
     if (mouse.active) {
         const cx = player.x + player.width / 2;
@@ -330,6 +369,33 @@ function update(dt) {
     uiLevel.textContent = gameState.level;
 
     updatePlayer(dt);
+
+    // Check collision between player and target switches to activate circuit latches
+    const pCx = player.x + player.width / 2;
+    const pCy = player.y + player.height / 2;
+    const pRadius = player.width / 2;
+
+    let latchedCount = 0;
+    for (const latch of circuitLatches) {
+        const valve = bimetallicValves[latch.valveIndex];
+        if (!latch.isLatched && valve.isActivated) {
+            const dist = Math.hypot(pCx - latch.switchX, pCy - latch.switchY);
+            if (dist <= pRadius + latch.radius) {
+                latch.isLatched = true;
+                gameState.score += 100;
+            }
+        }
+        if (latch.isLatched) latchedCount++;
+    }
+
+    // Advance level when all circuit latches are activated
+    if (latchedCount === circuitLatches.length) {
+        gameState.level += 1;
+        gameState.score += 250;
+        for (const latch of circuitLatches) {
+            latch.isLatched = false;
+        }
+    }
 
     // Update bimetallic frost valves (heat response & bend-driven aperture)
     let avgValveTemp = 0;
@@ -472,6 +538,73 @@ function drawCryoPods() {
         ctx.fillStyle = coreGrad;
         ctx.beginPath();
         ctx.arc(pod.x, pod.y, pod.radius - 5, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function drawHazardZones() {
+    for (const hazard of hazardZones) {
+        const pulse = 0.5 + 0.5 * Math.sin(gameState.elapsedTime * 4);
+
+        // Outer warning ring
+        ctx.fillStyle = `rgba(239, 68, 68, ${0.12 + pulse * 0.1})`;
+        ctx.beginPath();
+        ctx.arc(hazard.x, hazard.y, hazard.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(248, 113, 113, ${0.65 + pulse * 0.3})`;
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(hazard.x, hazard.y, hazard.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = 'bold 9px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(hazard.label, hazard.x, hazard.y + 3);
+        ctx.textAlign = 'left';
+    }
+}
+
+function drawCircuitLatches() {
+    for (const latch of circuitLatches) {
+        const valve = bimetallicValves[latch.valveIndex];
+        const ready = valve.isActivated && !latch.isLatched;
+
+        // Circuit trace connecting thermal strip to target switch
+        ctx.strokeStyle = latch.isLatched
+            ? '#34d399'
+            : ready
+            ? '#fbbf24'
+            : 'rgba(100, 116, 139, 0.45)';
+        ctx.lineWidth = latch.isLatched ? 3 : 2;
+        if (!latch.isLatched) ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(valve.x, valve.y);
+        ctx.lineTo(latch.switchX, latch.switchY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Target switch pad
+        ctx.fillStyle = latch.isLatched
+            ? 'rgba(52, 211, 153, 0.25)'
+            : ready
+            ? 'rgba(251, 191, 36, 0.22)'
+            : 'rgba(15, 37, 55, 0.85)';
+        ctx.beginPath();
+        ctx.arc(latch.switchX, latch.switchY, latch.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = latch.isLatched ? '#34d399' : ready ? '#fbbf24' : '#475569';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Inner latch indicator
+        ctx.fillStyle = latch.isLatched ? '#34d399' : ready ? '#fde68a' : '#64748b';
+        ctx.beginPath();
+        ctx.arc(latch.switchX, latch.switchY, 5, 0, Math.PI * 2);
         ctx.fill();
     }
 }
@@ -649,7 +782,9 @@ function drawFrostParticles() {
 
 function render() {
     drawVaultBackground();
+    drawHazardZones();
     drawCryoPods();
+    drawCircuitLatches();
     drawBimetallicValves();
     drawCryoPulses();
     drawPlayer();
