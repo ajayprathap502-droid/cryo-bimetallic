@@ -3,12 +3,44 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>2D HTML5 Canvas Game</title>
+    <title>Cryo-Vault // Sector 04</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div id="game-container">
-        <canvas id="gameCanvas"></canvas>
+    <div id="game-shell">
+        <header id="hud-bar">
+            <div class="hud-brand">
+                <span class="status-dot"></span>
+                <span class="brand-title">CRYO-VAULT // SECTOR 04</span>
+            </div>
+            <div class="hud-metrics">
+                <div class="metric">
+                    <span class="metric-label">CORE TEMP</span>
+                    <span class="metric-value" id="ui-temp">-196.4 °C</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">SCORE</span>
+                    <span class="metric-value" id="ui-score">0</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">LEVEL</span>
+                    <span class="metric-value" id="ui-level">1</span>
+                </div>
+            </div>
+            <div class="hud-actions">
+                <button id="btn-pause" type="button">PAUSE [P]</button>
+            </div>
+        </header>
+
+        <div id="game-container">
+            <canvas id="gameCanvas"></canvas>
+        </div>
+
+        <footer id="hud-footer">
+            <span>MOVE: <strong>WASD</strong> / <strong>ARROWS</strong></span>
+            <span>PAUSE: <strong>P</strong></span>
+            <span>CONTAINMENT: <strong class="status-ok">NOMINAL</strong></span>
+        </footer>
     </div>
     <script src="game.js"></script>
 </body>
