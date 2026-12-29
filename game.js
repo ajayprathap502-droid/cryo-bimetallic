@@ -172,7 +172,8 @@ function togglePause() {
 
 function triggerDash() {
     if (gameState.isPaused || gameState.levelComplete || player.isDashing || player.dashCooldownTimer > 0) return;
-    if (gameState.mode === 'vault' && gameState.movesRemaining > 0) {
+    if (gameState.mode === 'vault') {
+        if (gameState.movesRemaining <= 0) return;
         gameState.movesRemaining -= 1;
     }
 
@@ -201,7 +202,8 @@ function triggerDash() {
 
 function triggerCryoPulse() {
     if (gameState.isPaused || gameState.levelComplete) return;
-    if (gameState.mode === 'vault' && gameState.movesRemaining > 0) {
+    if (gameState.mode === 'vault') {
+        if (gameState.movesRemaining <= 0) return;
         gameState.movesRemaining -= 1;
     }
     const cx = player.x + player.width / 2;
@@ -283,7 +285,8 @@ function handleKeyDown(e) {
             if (gameState.levelComplete) {
                 gameState.levelComplete = false;
                 gameState.level += 1;
-                gameState.movesRemaining = 25;
+                gameState.movesRemaining = 12; // tighter limited movement budget for Level 2+
+                gameState.levelTimer = 45;
                 for (const latch of circuitLatches) {
                     latch.isLatched = false;
                 }
@@ -560,7 +563,11 @@ function update(dt) {
             const dist = Math.hypot(pCx - latch.switchX, pCy - latch.switchY);
             if (dist <= pRadius + latch.radius) {
                 latch.isLatched = true;
-                gameState.score += latch.exactOnly && gameState.level >= 2 ? 150 : 100;
+                const isExactMatch = latch.exactOnly && gameState.level >= 2;
+                gameState.score += isExactMatch ? 150 : 100;
+                if (isExactMatch) {
+                    gameState.movesRemaining += 3; // refund moves only on exact matches
+                }
             }
         }
         if (latch.isLatched) latchedCount++;
@@ -1152,6 +1159,19 @@ function drawHeatGauge() {
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '9px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(`${CONFIG.activationThresholdTemp}°C`, threshX - 12, gaugeY + gaugeH + 11);
+
+    // Clear Remaining Moves display badge
+    const movesX = gaugeX + gaugeW + 20;
+    const lowMoves = gameState.movesRemaining <= 4;
+    ctx.fillStyle = 'rgba(6, 15, 24, 0.82)';
+    ctx.strokeStyle = lowMoves ? '#f87171' : 'rgba(56, 189, 248, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.fillRect(movesX, gaugeY - 18, 108, 44);
+    ctx.strokeRect(movesX, gaugeY - 18, 108, 44);
+
+    ctx.fillStyle = lowMoves ? '#fca5a5' : '#bae6fd';
+    ctx.font = 'bold 12px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`MOVES: ${gameState.movesRemaining}`, movesX + 12, gaugeY + 9);
 }
 
 function drawFrostParticles() {
