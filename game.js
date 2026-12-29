@@ -109,6 +109,18 @@ const hazardZones = [
     { x: 400, y: 475, radius: 28, label: 'HIGH VOLT' },
 ];
 
+// Restricted containment barriers (solid AABB obstacles)
+const restrictedAreas = [
+    { x: 280, y: 245, width: 32, height: 110, label: 'RESTRICTED' },
+    { x: 488, y: 245, width: 32, height: 110, label: 'RESTRICTED' },
+];
+
+// Smoothly moving cryo-patrol objects
+const movingObjects = [
+    { baseX: 330, baseY: 190, rangeX: 70, rangeY: 0, speed: 1.4, radius: 12, x: 330, y: 190 },
+    { baseX: 470, baseY: 410, rangeX: 70, rangeY: 0, speed: 1.4, radius: 12, x: 470, y: 410 },
+];
+
 // Cryogenic storage pods along the vault perimeter
 const cryoPods = [
     { x: 90, y: 52, radius: 22, phase: 0.0 },
@@ -276,6 +288,47 @@ window.addEventListener('mouseup', (e) => {
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ==========================================
+// Collision Detection Helpers
+// ==========================================
+function resolveCircleCircle(cx, cy, r, ox, oy, or) {
+    const dx = cx - ox;
+    const dy = cy - oy;
+    const dist = Math.hypot(dx, dy);
+    const minDist = r + or;
+    if (dist >= minDist) return { hit: false, x: cx, y: cy, nx: 0, ny: 0 };
+
+    const nx = dist > 0.001 ? dx / dist : 1;
+    const ny = dist > 0.001 ? dy / dist : 0;
+    return {
+        hit: true,
+        x: ox + nx * minDist,
+        y: oy + ny * minDist,
+        nx,
+        ny,
+    };
+}
+
+function resolveCircleAABB(cx, cy, r, rect) {
+    const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.width));
+    const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.height));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist >= r) return { hit: false, x: cx, y: cy, nx: 0, ny: 0 };
+
+    const nx = dist > 0.001 ? dx / dist : 0;
+    const ny = dist > 0.001 ? dy / dist : -1;
+    return {
+        hit: true,
+        x: closestX + nx * r,
+        y: closestY + ny * r,
+        nx,
+        ny,
+    };
+}
+
+// ==========================================
 // Update Logic
 // ==========================================
 function updatePlayer(dt) {
@@ -326,29 +379,39 @@ function updatePlayer(dt) {
     player.x = Math.max(margin, Math.min(CONFIG.canvasWidth - margin - player.width, player.x));
     player.y = Math.max(margin, Math.min(CONFIG.canvasHeight - margin - player.height, player.y));
 
-    // Prevent player from touching dangerous hazard zones
+    // Prevent player from touching dangerous hazard zones & restricted areas
     const playerRadius = player.width / 2;
     let pCx = player.x + playerRadius;
     let pCy = player.y + playerRadius;
 
     for (const hazard of hazardZones) {
-        const dx = pCx - hazard.x;
-        const dy = pCy - hazard.y;
-        const dist = Math.hypot(dx, dy);
-        const minDist = playerRadius + hazard.radius + 4;
-
-        if (dist < minDist) {
-            const nx = dist > 0.001 ? dx / dist : 1;
-            const ny = dist > 0.001 ? dy / dist : 0;
-            pCx = hazard.x + nx * minDist;
-            pCy = hazard.y + ny * minDist;
-            player.x = pCx - playerRadius;
-            player.y = pCy - playerRadius;
+        const res = resolveCircleCircle(pCx, pCy, playerRadius, hazard.x, hazard.y, hazard.radius + 4);
+        if (res.hit) {
+            pCx = res.x;
+            pCy = res.y;
             player.vx *= -0.25;
             player.vy *= -0.25;
             player.isDashing = false;
         }
     }
+
+    for (const area of restrictedAreas) {
+        const res = resolveCircleAABB(pCx, pCy, playerRadius, area);
+        if (res.hit) {
+            pCx = res.x;
+            pCy = res.y;
+            // Slide smoothly along restricted barrier by removing inward velocity
+            const dot = player.vx * res.nx + player.vy * res.ny;
+            if (dot < 0) {
+                player.vx -= dot * res.nx;
+                player.vy -= dot * res.ny;
+            }
+            player.isDashing = false;
+        }
+    }
+
+    player.x = pCx - playerRadius;
+    player.y = pCy - playerRadius;
 
     // Aim player toward mouse cursor
     if (mouse.active) {
@@ -369,6 +432,12 @@ function update(dt) {
     uiLevel.textContent = gameState.level;
 
     updatePlayer(dt);
+
+    // Smoothly update moving cryo-patrol objects
+    for (const obj of movingObjects) {
+        obj.x = obj.baseX + Math.sin(gameState.elapsedTime * obj.speed) * obj.rangeX;
+        obj.y = obj.baseY + Math.cos(gameState.elapsedTime * obj.speed) * obj.rangeY;
+    }
 
     // Check collision between player and target switches to activate circuit latches
     const pCx = player.x + player.width / 2;
@@ -539,6 +608,40 @@ function drawCryoPods() {
         ctx.beginPath();
         ctx.arc(pod.x, pod.y, pod.radius - 5, 0, Math.PI * 2);
         ctx.fill();
+    }
+}
+
+function drawRestrictedAreas() {
+    for (const area of restrictedAreas) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(area.x, area.y, area.width, area.height);
+
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(area.x, area.y, area.width, area.height);
+
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 8px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('LOCK', area.x + area.width / 2, area.y + area.height / 2 + 3);
+        ctx.textAlign = 'left';
+    }
+}
+
+function drawMovingObjects() {
+    for (const obj of movingObjects) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+        ctx.beginPath();
+        ctx.arc(obj.x, obj.y, obj.radius + 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#0ea5e9';
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(obj.x, obj.y, obj.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
     }
 }
 
@@ -782,10 +885,12 @@ function drawFrostParticles() {
 
 function render() {
     drawVaultBackground();
+    drawRestrictedAreas();
     drawHazardZones();
     drawCryoPods();
     drawCircuitLatches();
     drawBimetallicValves();
+    drawMovingObjects();
     drawCryoPulses();
     drawPlayer();
     drawFrostParticles();
