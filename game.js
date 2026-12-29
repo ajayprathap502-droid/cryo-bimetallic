@@ -120,6 +120,12 @@ const restrictedAreas = [
     { x: 488, y: 245, width: 32, height: 110, label: 'RESTRICTED' },
 ];
 
+// Split-lane dividers introduced in Level 2+
+const splitLaneBarriers = [
+    { x: 140, y: 292, width: 120, height: 16, label: 'LANE DIVIDER' },
+    { x: 540, y: 292, width: 120, height: 16, label: 'LANE DIVIDER' },
+];
+
 // Smoothly moving cryo-patrol objects
 const movingObjects = [
     { baseX: 330, baseY: 190, rangeX: 70, rangeY: 0, speed: 1.4, radius: 12, x: 330, y: 190 },
@@ -473,6 +479,23 @@ function updatePlayer(dt) {
         }
     }
 
+    // Split-lane barriers active in Level 2+
+    if (gameState.level >= 2) {
+        for (const lane of splitLaneBarriers) {
+            const res = resolveCircleAABB(pCx, pCy, playerRadius, lane);
+            if (res.hit) {
+                pCx = res.x;
+                pCy = res.y;
+                const dot = player.vx * res.nx + player.vy * res.ny;
+                if (dot < 0) {
+                    player.vx -= dot * res.nx;
+                    player.vy -= dot * res.ny;
+                }
+                player.isDashing = false;
+            }
+        }
+    }
+
     player.x = pCx - playerRadius;
     player.y = pCy - playerRadius;
 
@@ -497,10 +520,11 @@ function update(dt) {
 
     updatePlayer(dt);
 
-    // Smoothly update moving cryo-patrol objects
+    // Smoothly update moving cryo-patrol objects (faster in Level 2+)
+    const speedMult = gameState.level >= 2 ? 1.65 : 1.0;
     for (const obj of movingObjects) {
-        obj.x = obj.baseX + Math.sin(gameState.elapsedTime * obj.speed) * obj.rangeX;
-        obj.y = obj.baseY + Math.cos(gameState.elapsedTime * obj.speed) * obj.rangeY;
+        obj.x = obj.baseX + Math.sin(gameState.elapsedTime * obj.speed * speedMult) * obj.rangeX;
+        obj.y = obj.baseY + Math.cos(gameState.elapsedTime * obj.speed * speedMult) * obj.rangeY;
     }
 
     // Update brittle frost fracture obstacles (activate during gameplay)
@@ -775,6 +799,16 @@ function drawRestrictedAreas() {
         ctx.fillText('LOCK', area.x + area.width / 2, area.y + area.height / 2 + 3);
         ctx.textAlign = 'left';
     }
+
+    if (gameState.level >= 2) {
+        for (const lane of splitLaneBarriers) {
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.fillRect(lane.x, lane.y, lane.width, lane.height);
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(lane.x, lane.y, lane.width, lane.height);
+        }
+    }
 }
 
 function drawMovingObjects() {
@@ -858,6 +892,25 @@ function drawCircuitLatches() {
         ctx.beginPath();
         ctx.arc(latch.switchX, latch.switchY, 5, 0, Math.PI * 2);
         ctx.fill();
+    }
+
+    // Dual-target pair link lines in Level 2+
+    if (gameState.level >= 2) {
+        const pairs = [
+            [circuitLatches[0], circuitLatches[2]],
+            [circuitLatches[1], circuitLatches[3]],
+        ];
+        for (const [a, b] of pairs) {
+            const bothLatched = a.isLatched && b.isLatched;
+            ctx.strokeStyle = bothLatched ? '#34d399' : 'rgba(56, 189, 248, 0.35)';
+            ctx.lineWidth = bothLatched ? 2.5 : 1.5;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(a.switchX, a.switchY);
+            ctx.lineTo(b.switchX, b.switchY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
     }
 }
 
